@@ -150,7 +150,9 @@ class UploadAssetTool implements ToolInterface
                     try {
                         $resource = $this->resourceManager->importResource($tempPath);
                     } finally {
-                        @unlink($tempPath);
+                        if (is_file($tempPath)) {
+                            unlink($tempPath);
+                        }
                     }
                 } else {
                     // Remote import: only http(s), no internal addresses, redirects validated per hop (see UrlImportGuard)
@@ -161,7 +163,11 @@ class UploadAssetTool implements ToolInterface
                         $download = $this->urlImportGuard->download($url, $tempPath);
                         $resource = $this->resourceManager->importResource($tempPath);
                     } finally {
-                        @unlink($tempPath);
+                        // Flow turns warnings into exceptions even with "@", which would replace the original
+                        // error (e.g. a rejected URL, where no temporary file has been written)
+                        if (is_file($tempPath)) {
+                            unlink($tempPath);
+                        }
                     }
                     if ($filename === null) {
                         // Keep the file name from the URL (the resource would otherwise be named after the temporary file)
