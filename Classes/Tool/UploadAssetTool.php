@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace KaufmannDigital\MCP\Tool;
 
+use KaufmannDigital\MCP\Utility\UrlImportGuard;
 use Neos\Flow\Annotations as Flow;
 use Neos\Flow\Persistence\PersistenceManagerInterface;
 use Neos\Flow\ResourceManagement\ResourceManager;
@@ -11,6 +12,7 @@ use Neos\Media\Domain\Model\Tag;
 use Neos\Media\Domain\Repository\AssetRepository;
 use Neos\Media\Domain\Repository\TagRepository;
 use Neos\Media\Domain\Strategy\AssetModelMappingStrategyInterface;
+use Neos\Utility\MediaTypes;
 
 /**
  * @Flow\Scope("singleton")
@@ -48,6 +50,12 @@ class UploadAssetTool implements ToolInterface
     protected $persistenceManager;
 
     /**
+     * @Flow\Inject
+     * @var UrlImportGuard
+     */
+    protected $urlImportGuard;
+
+    /**
      * @Flow\InjectConfiguration(path="localImportBasePath")
      * @var string
      */
@@ -57,12 +65,12 @@ class UploadAssetTool implements ToolInterface
     {
         return [
             'name' => 'upload_asset',
-            'description' => 'Import a file into the Neos media library from a URL or a local absolute path (e.g. /var/www/html/cover-images/file.jpg or /mnt/ddev_config/file.pdf). Optionally assigns a tag.',
+            'description' => 'Import a file into the Neos media library from a public http(s) URL or a local absolute path below the configured import directory (e.g. /var/www/html/Data/MCP-Import/file.jpg). Other URL schemes and URLs pointing to internal network addresses are rejected. Optionally assigns a tag.',
             'inputSchema' => [
                 'type' => 'object',
                 'properties' => [
-                    'url' => ['type' => 'string', 'description' => 'URL or absolute local path (e.g. /var/www/html/cover-images/file.jpg) of the file to import'],
-                    'filename' => ['type' => 'string', 'description' => 'Original filename including extension (e.g. fm_01.pdf) — required when using a local path'],
+                    'url' => ['type' => 'string', 'description' => 'Public http(s) URL or absolute local path below the import directory (e.g. /var/www/html/Data/MCP-Import/file.jpg) of the file to import'],
+                    'filename' => ['type' => 'string', 'description' => 'Original filename including extension (e.g. fm_01.pdf) — required when using a local path; for URLs the file name of the URL path is used by default'],
                     'title' => ['type' => 'string', 'description' => 'Title/label for the asset in the media library (optional)'],
                     'caption' => ['type' => 'string', 'description' => 'Caption/description text for the asset (optional)'],
                     'copyrightNotice' => ['type' => 'string', 'description' => 'Copyright notice for the asset, e.g. the photographer name (optional)'],
@@ -133,6 +141,20 @@ class UploadAssetTool implements ToolInterface
                         }
                     }
 
+                    // The parent directory is resolved above, but the file itself may be a symlink pointing
+                    // outside of the import directory
+                    if (is_link($resolvedPath)) {
+                        $linkTarget = realpath($resolvedPath);
+                        if ($linkTarget === false || !str_starts_with($linkTarget, $realBasePath)) {
+                            $error = 'Local file access is restricted to: ' . rtrim($realBasePath, '/');
+                            return;
+                        }
+                    }
+                    if (!is_file($resolvedPath)) {
+                        $error = 'File does not exist or is not a regular file: ' . $resolvedPath;
+                        return;
+                    }
+
                     $ext = pathinfo($resolvedPath, PATHINFO_EXTENSION);
                     $tempPath = sys_get_temp_dir() . '/' . uniqid('mcp_asset_') . ($ext !== '' ? '.' . $ext : '');
                     if (!copy($resolvedPath, $tempPath)) {
@@ -142,10 +164,37 @@ class UploadAssetTool implements ToolInterface
                     try {
                         $resource = $this->resourceManager->importResource($tempPath);
                     } finally {
-                        @unlink($tempPath);
+                        if (is_file($tempPath)) {
+                            unlink($tempPath);
+                        }
                     }
                 } else {
-                    $resource = $this->resourceManager->importResource($url);
+                    // Remote import: only http(s), no internal addresses, redirects validated per hop (see UrlImportGuard)
+                    $urlFilename = rawurldecode(basename((string)parse_url($url, PHP_URL_PATH)));
+                    $ext = (string)preg_replace('/[^A-Za-z0-9]/', '', pathinfo($filename ?? $urlFilename, PATHINFO_EXTENSION));
+                    $tempPath = sys_get_temp_dir() . '/' . uniqid('mcp_asset_') . ($ext !== '' ? '.' . $ext : '');
+                    try {
+                        $download = $this->urlImportGuard->download($url, $tempPath);
+                        $resource = $this->resourceManager->importResource($tempPath);
+                    } finally {
+                        // Flow turns warnings into exceptions even with "@", which would replace the original
+                        // error (e.g. a rejected URL, where no temporary file has been written)
+                        if (is_file($tempPath)) {
+                            unlink($tempPath);
+                        }
+                    }
+                    if ($filename === null) {
+                        // Keep the file name from the (final, after redirects) URL — the resource would otherwise be
+                        // named after the temporary file
+                        $finalUrlFilename = rawurldecode(basename((string)parse_url($download['finalUrl'], PHP_URL_PATH)));
+                        $filename = $finalUrlFilename !== '' ? $finalUrlFilename : ($urlFilename !== '' ? $urlFilename : 'download');
+                        if (pathinfo($filename, PATHINFO_EXTENSION) === '' && $download['contentType'] !== null) {
+                            $extension = MediaTypes::getFilenameExtensionsFromMediaType($download['contentType'])[0] ?? null;
+                            if ($extension !== null) {
+                                $filename .= '.' . $extension;
+                            }
+                        }
+                    }
                 }
             } catch (\Exception $e) {
                 $error = 'Failed to import resource: ' . $e->getMessage();
