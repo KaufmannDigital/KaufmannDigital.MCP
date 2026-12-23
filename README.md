@@ -25,7 +25,7 @@ A [Model Context Protocol](https://modelcontextprotocol.io/) server for Neos CMS
 
 - **The API token (and IP-Filter) is the only access control.** Anyone who obtains the token has full read/write access to your Neos content repository, including the ability to create, update, and publish nodes.
 - **Use a strong, randomly generated token** (at minimum 32 characters). Never commit it to version control.
-- **The `upload_asset` tool accepts local filesystem paths.** If enabled, a token holder can import any file readable by the web server process (e.g. config files). Restrict access to trusted users only.
+- **The `upload_asset` tool imports files into the public media library.** Local paths are restricted to `localImportBasePath`. Remote imports only accept `http`/`https` URLs; hosts resolving to loopback, private, link-local or other reserved addresses are rejected (also for redirect targets) unless `urlImport.allowPrivateNetworks` is enabled. Downloads are size-limited (`urlImport.maxFileSize`). Versions before this change accepted other URL schemes, which allowed reading server-side files — update if the endpoint is reachable by untrusted parties.
 - **All tool calls (read and write) bypass Flow's authorization checks** (`withoutAuthorizationChecks`). This is intentional for AI-driven automation, but means no Neos backend role restrictions apply — including access to any workspace.
 - **Only expose the `/mcp` endpoint in development environments** or behind a firewall. Do not expose it on a public production server.
 - **Use HTTP only within ddev/localhost.** If you expose the endpoint over a network, use HTTPS to protect the token in transit.
@@ -89,6 +89,19 @@ KaufmannDigital:
       - 'X-Api-Token'
       - 'Authorization'
       - 'Proxy-Authorization'
+```
+
+**4. Remote asset imports (optional)**
+
+```yaml
+KaufmannDigital:
+  MCP:
+    urlImport:
+      allowedSchemes: ['http', 'https'] # only http/https are supported
+      allowPrivateNetworks: false       # true allows internal hosts, e.g. *.ddev.site in Development
+      maxRedirects: 5                   # every redirect target is validated again
+      maxFileSize: 104857600            # bytes, 0 = unlimited
+      timeout: 30                       # seconds
 ```
 
 Example error response (`isError: true`) with `exposeErrorDetails: true`:
@@ -354,10 +367,12 @@ Imports a file into the Neos media library from a URL or a local absolute path.
 
 > **Security note:** Local path access is restricted to the directory configured via `localImportBasePath` in `Settings.yaml` (default: `Data/MCP-Import`). Files outside that directory are rejected.
 
+> **Remote imports:** Only `http` and `https` URLs are accepted (`urlImport.allowedSchemes`). Hosts that resolve to loopback, private, link-local, CGNAT, multicast or other reserved addresses are rejected, and every redirect is validated again (`urlImport.maxRedirects`, default 5). The connection is pinned to the validated IP address. Downloads are limited to `urlImport.maxFileSize` (default 100 MB). To import from internal sources (e.g. `*.ddev.site`), set `urlImport.allowPrivateNetworks: true` in `Configuration/Development/Settings.yaml`.
+
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `url` | string | ✓ | URL or absolute local path (e.g. `/var/www/html/images/file.jpg`) |
-| `filename` | string | | Original filename — required when using a local path |
+| `url` | string | ✓ | Public `http(s)` URL or absolute local path below `localImportBasePath` (e.g. `/var/www/html/Data/MCP-Import/file.jpg`) |
+| `filename` | string | | Original filename — required when using a local path; for URLs the file name of the URL path is used by default |
 | `title` | string | | Title/label for the asset in the media library |
 | `caption` | string | | Caption/description text for the asset |
 | `copyrightNotice` | string | | Copyright notice, e.g. the photographer name |

@@ -20,6 +20,22 @@ KaufmannDigital:
     # Absolute paths are used as-is.
     localImportBasePath: 'Data/MCP-Import'
 
+    # Restrictions for remote imports via upload_asset (url is not an absolute local path).
+    urlImport:
+      # Only these URL schemes are accepted. Only 'http' and 'https' are supported — stream wrappers like
+      # file://, resource://, php:// or phar:// are always rejected.
+      allowedSchemes: ['http', 'https']
+      # Reject URLs (and redirect targets) whose host resolves to loopback, private, link-local, CGNAT,
+      # multicast or other reserved addresses. Set to true only if imports from internal sources are needed
+      # (e.g. *.ddev.site in Development).
+      allowPrivateNetworks: false
+      # Maximum number of redirects to follow; every redirect target is validated again.
+      maxRedirects: 5
+      # Maximum download size in bytes (0 = unlimited). Default: 100 MB
+      maxFileSize: 104857600
+      # Read timeout in seconds
+      timeout: 30
+
     # When a tool throws, return exception class, message, code, the affected node/property arguments and the
     # log reference to the client. Set to false to only return a generic message plus the log reference.
     # Token holders already have full CR access, so details are exposed by default.
