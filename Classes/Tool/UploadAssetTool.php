@@ -141,6 +141,20 @@ class UploadAssetTool implements ToolInterface
                         }
                     }
 
+                    // The parent directory is resolved above, but the file itself may be a symlink pointing
+                    // outside of the import directory
+                    if (is_link($resolvedPath)) {
+                        $linkTarget = realpath($resolvedPath);
+                        if ($linkTarget === false || !str_starts_with($linkTarget, $realBasePath)) {
+                            $error = 'Local file access is restricted to: ' . rtrim($realBasePath, '/');
+                            return;
+                        }
+                    }
+                    if (!is_file($resolvedPath)) {
+                        $error = 'File does not exist or is not a regular file: ' . $resolvedPath;
+                        return;
+                    }
+
                     $ext = pathinfo($resolvedPath, PATHINFO_EXTENSION);
                     $tempPath = sys_get_temp_dir() . '/' . uniqid('mcp_asset_') . ($ext !== '' ? '.' . $ext : '');
                     if (!copy($resolvedPath, $tempPath)) {
