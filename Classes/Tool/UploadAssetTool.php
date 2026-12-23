@@ -184,9 +184,11 @@ class UploadAssetTool implements ToolInterface
                         }
                     }
                     if ($filename === null) {
-                        // Keep the file name from the URL (the resource would otherwise be named after the temporary file)
-                        $filename = $urlFilename !== '' ? $urlFilename : 'download';
-                        if ($ext === '' && $download['contentType'] !== null) {
+                        // Keep the file name from the (final, after redirects) URL — the resource would otherwise be
+                        // named after the temporary file
+                        $finalUrlFilename = rawurldecode(basename((string)parse_url($download['finalUrl'], PHP_URL_PATH)));
+                        $filename = $finalUrlFilename !== '' ? $finalUrlFilename : ($urlFilename !== '' ? $urlFilename : 'download');
+                        if (pathinfo($filename, PATHINFO_EXTENSION) === '' && $download['contentType'] !== null) {
                             $extension = MediaTypes::getFilenameExtensionsFromMediaType($download['contentType'])[0] ?? null;
                             if ($extension !== null) {
                                 $filename .= '.' . $extension;
